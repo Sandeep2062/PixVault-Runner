@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pixvault-media-runner
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.task == 'cleanup' && format('pixvault-cleanup-{0}', inputs.message_id) || 'pixvault-media-runner' }}
   cancel-in-progress: false
 
 jobs:
