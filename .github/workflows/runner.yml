@@ -108,6 +108,8 @@ jobs:
           MEDIA_BOT_TOKEN: ${{ secrets.MEDIA_BOT_TOKEN }}
           BOT_API_URL: http://127.0.0.1:8081
           PB_URL: ${{ secrets.PB_URL }}
+          PB_USER_EMAIL: ${{ secrets.PB_USER_EMAIL }}
+          PB_USER_PASSWORD: ${{ secrets.PB_USER_PASSWORD }}
           PB_ADMIN_EMAIL: ${{ secrets.PB_ADMIN_EMAIL }}
           PB_ADMIN_PASSWORD: ${{ secrets.PB_ADMIN_PASSWORD }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
