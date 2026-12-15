@@ -84,7 +84,7 @@ jobs:
           sudo apt-get install -y -qq ffmpeg >/dev/null
           sudo apt-get install -y -qq libheif-examples >/dev/null 2>&1 || true
           python -m pip install --quiet --upgrade pip
-          python -m pip install --quiet -r pv/proxy-processor/requirements.txt requests
+          python -m pip install --quiet -r pv/proxy-processor/requirements.txt requests boto3 cryptography
 
       - name: Start self-hosted Bot API server
         env:
