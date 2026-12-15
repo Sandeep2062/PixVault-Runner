@@ -18,6 +18,10 @@ on:
         description: Telegram message id (cleanup task only)
         required: false
         type: string
+      chat_id:
+        description: Optional chat id override (cleanup task only; defaults to vault chat)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -78,6 +82,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg >/dev/null
+          sudo apt-get install -y -qq libheif-examples >/dev/null 2>&1 || true
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet -r pv/proxy-processor/requirements.txt requests
 
@@ -108,6 +113,9 @@ jobs:
           MEDIA_BOT_TOKEN: ${{ secrets.MEDIA_BOT_TOKEN }}
           BOT_API_URL: http://127.0.0.1:8081
           PB_URL: ${{ secrets.PB_URL }}
+          POCKETBASE_URL: ${{ secrets.PB_URL }}
+          PB_PROCESSOR_EMAIL: ${{ secrets.PB_PROCESSOR_EMAIL }}
+          PB_PROCESSOR_PASSWORD: ${{ secrets.PB_PROCESSOR_PASSWORD }}
           PB_USER_EMAIL: ${{ secrets.PB_USER_EMAIL }}
           PB_USER_PASSWORD: ${{ secrets.PB_USER_PASSWORD }}
           PB_ADMIN_EMAIL: ${{ secrets.PB_ADMIN_EMAIL }}
@@ -132,11 +140,13 @@ jobs:
           TASK: ${{ github.event_name == 'repository_dispatch' && github.event.action || inputs.task }}
           INPUT_LIMIT: ${{ inputs.limit }}
           INPUT_MESSAGE_ID: ${{ inputs.message_id }}
+          INPUT_CHAT_ID: ${{ inputs.chat_id }}
         run: |
           set -euo pipefail
           ARGS=()
           if [ "$TASK" = "cleanup" ]; then
             ARGS=(--message-id "${INPUT_MESSAGE_ID:-0}")
+            if [ -n "${INPUT_CHAT_ID:-}" ]; then ARGS+=(--chat-id "${INPUT_CHAT_ID}"); fi
           elif [ -n "${INPUT_LIMIT:-}" ]; then
             ARGS=(--limit "${INPUT_LIMIT}")
           fi
