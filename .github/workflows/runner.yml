@@ -1,0 +1,147 @@
+name: PixVault media runner
+
+on:
+  repository_dispatch:
+    types: [vault-drain, proxy-batch]
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Task to run
+        required: true
+        type: choice
+        options: [vault-drain, proxy-batch, cleanup]
+      limit:
+        description: Optional batch limit
+        required: false
+        type: string
+      message_id:
+        description: Telegram message id (cleanup task only)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pixvault-media-runner
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout private PixVault (sparse)
+        uses: actions/checkout@v4
+        with:
+          repository: Sandeep2062/PixVault
+          token: ${{ secrets.PV_REPO_TOKEN }}
+          ref: main
+          path: pv
+          sparse-checkout: |
+            telethon-worker
+            proxy-processor
+          persist-credentials: false
+
+      - name: Checkout Telegram Bot API binary
+        uses: actions/checkout@v4
+        with:
+          repository: Sandeep2062/PixVault-Telegram-Bot
+          token: ${{ secrets.PV_REPO_TOKEN }}
+          ref: main
+          path: bot
+          sparse-checkout: bin
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify bot binary
+        run: |
+          cd bot/bin
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Install dependencies (vault drain / cleanup)
+        if: >-
+          (github.event_name == 'repository_dispatch' && github.event.action == 'vault-drain') ||
+          (github.event_name == 'workflow_dispatch' && (inputs.task == 'vault-drain' || inputs.task == 'cleanup'))
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet boto3 requests google-api-python-client google-auth google-auth-oauthlib python-dotenv cryptography
+
+      - name: Install dependencies (proxy batch)
+        if: >-
+          (github.event_name == 'repository_dispatch' && github.event.action == 'proxy-batch') ||
+          (github.event_name == 'workflow_dispatch' && inputs.task == 'proxy-batch')
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet -r pv/proxy-processor/requirements.txt requests
+
+      - name: Start self-hosted Bot API server
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          MEDIA_BOT_TOKEN: ${{ secrets.MEDIA_BOT_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/botapi-data
+          ./bot/bin/telegram-bot-api --local --http-ip-address=127.0.0.1 --http-port=8081 \
+            --dir=/tmp/botapi-data --verbosity=0 --log=/tmp/botapi.log &
+          echo $! > /tmp/botapi.pid
+          code=000
+          for i in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8081/bot${MEDIA_BOT_TOKEN}/getMe" || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          if [ "$code" != "200" ]; then
+            echo "local Bot API did not become ready"
+            exit 1
+          fi
+
+      - name: Run media task
+        env:
+          MEDIA_BOT_TOKEN: ${{ secrets.MEDIA_BOT_TOKEN }}
+          BOT_API_URL: http://127.0.0.1:8081
+          PB_URL: ${{ secrets.PB_URL }}
+          PB_ADMIN_EMAIL: ${{ secrets.PB_ADMIN_EMAIL }}
+          PB_ADMIN_PASSWORD: ${{ secrets.PB_ADMIN_PASSWORD }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
+          PROXY_CHAT_ID: ${{ secrets.PROXY_CHAT_ID }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
+          DRIVE_1_EMAIL: ${{ secrets.DRIVE_1_EMAIL }}
+          DRIVE_1_CLIENT_ID: ${{ secrets.DRIVE_1_CLIENT_ID }}
+          DRIVE_1_CLIENT_SECRET: ${{ secrets.DRIVE_1_CLIENT_SECRET }}
+          DRIVE_1_REFRESH_TOKEN: ${{ secrets.DRIVE_1_REFRESH_TOKEN }}
+          DRIVE_2_EMAIL: ${{ secrets.DRIVE_2_EMAIL }}
+          DRIVE_2_CLIENT_ID: ${{ secrets.DRIVE_2_CLIENT_ID }}
+          DRIVE_2_CLIENT_SECRET: ${{ secrets.DRIVE_2_CLIENT_SECRET }}
+          DRIVE_2_REFRESH_TOKEN: ${{ secrets.DRIVE_2_REFRESH_TOKEN }}
+          TASK: ${{ github.event_name == 'repository_dispatch' && github.event.action || inputs.task }}
+          INPUT_LIMIT: ${{ inputs.limit }}
+          INPUT_MESSAGE_ID: ${{ inputs.message_id }}
+        run: |
+          set -euo pipefail
+          ARGS=()
+          if [ "$TASK" = "cleanup" ]; then
+            ARGS=(--message-id "${INPUT_MESSAGE_ID:-0}")
+          elif [ -n "${INPUT_LIMIT:-}" ]; then
+            ARGS=(--limit "${INPUT_LIMIT}")
+          fi
+          python pv/telethon-worker/gh_runner.py --task "$TASK" "${ARGS[@]}"
+
+      - name: Stop Bot API and wipe temp data
+        if: always()
+        run: |
+          if [ -f /tmp/botapi.pid ]; then kill "$(cat /tmp/botapi.pid)" 2>/dev/null || true; fi
+          rm -rf /tmp/botapi-data /tmp/botapi.log /tmp/botapi.pid
