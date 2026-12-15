@@ -86,6 +86,28 @@ jobs:
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet -r pv/proxy-processor/requirements.txt requests boto3 cryptography
 
+      - name: Restore encrypted Bot API session state
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/botapi-state.enc
+          key: botapi-state-${{ github.run_id }}
+          restore-keys: |
+            botapi-state-
+
+      - name: Decrypt Bot API session state
+        env:
+          BOTAPI_STATE_KEY: ${{ secrets.BOTAPI_STATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/botapi-data
+          if [ -s /tmp/botapi-state.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+              -in /tmp/botapi-state.enc -out /tmp/botapi-data.tar \
+              -pass env:BOTAPI_STATE_KEY
+            tar -xf /tmp/botapi-data.tar -C /tmp/botapi-data
+            rm -f /tmp/botapi-data.tar /tmp/botapi-state.enc
+          fi
+
       - name: Start self-hosted Bot API server
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
@@ -93,18 +115,17 @@ jobs:
           MEDIA_BOT_TOKEN: ${{ secrets.MEDIA_BOT_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p /tmp/botapi-data
           ./bot/bin/telegram-bot-api --local --http-ip-address=127.0.0.1 --http-port=8081 \
             --dir=/tmp/botapi-data --verbosity=0 --log=/tmp/botapi.log &
           echo $! > /tmp/botapi.pid
           code=000
-          for i in $(seq 1 40); do
+          for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8081/bot${MEDIA_BOT_TOKEN}/getMe" || true)
             [ "$code" = "200" ] && break
             sleep 1
           done
           if [ "$code" != "200" ]; then
-            echo "local Bot API did not become ready"
+            echo "local Bot API not ready (HTTP $code)"
             exit 1
           fi
 
@@ -118,8 +139,6 @@ jobs:
           PB_PROCESSOR_PASSWORD: ${{ secrets.PB_PROCESSOR_PASSWORD }}
           PB_USER_EMAIL: ${{ secrets.PB_USER_EMAIL }}
           PB_USER_PASSWORD: ${{ secrets.PB_USER_PASSWORD }}
-          PB_ADMIN_EMAIL: ${{ secrets.PB_ADMIN_EMAIL }}
-          PB_ADMIN_PASSWORD: ${{ secrets.PB_ADMIN_PASSWORD }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -152,8 +171,41 @@ jobs:
           fi
           python pv/telethon-worker/gh_runner.py --task "$TASK" "${ARGS[@]}"
 
-      - name: Stop Bot API and wipe temp data
+      - name: Stop Bot API
         if: always()
         run: |
           if [ -f /tmp/botapi.pid ]; then kill "$(cat /tmp/botapi.pid)" 2>/dev/null || true; fi
-          rm -rf /tmp/botapi-data /tmp/botapi.log /tmp/botapi.pid
+          sleep 1
+          rm -f /tmp/botapi.pid /tmp/botapi.log
+
+      - name: Encrypt Bot API session state
+        if: always()
+        env:
+          BOTAPI_STATE_KEY: ${{ secrets.BOTAPI_STATE_KEY }}
+        run: |
+          set -euo pipefail
+          rm -f /tmp/botapi-data.tar /tmp/botapi-state.enc
+          if [ -d /tmp/botapi-data ] && [ -n "$(ls -A /tmp/botapi-data 2>/dev/null)" ]; then
+            tar -cf /tmp/botapi-data.tar -C /tmp/botapi-data .
+            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 \
+              -in /tmp/botapi-data.tar -out /tmp/botapi-state.enc \
+              -pass env:BOTAPI_STATE_KEY
+            rm -f /tmp/botapi-data.tar
+          fi
+
+      - name: Check Bot API state file
+        id: botapi_state
+        if: always()
+        run: |
+          if [ -s /tmp/botapi-state.enc ]; then echo "present=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save encrypted Bot API session state
+        if: always() && steps.botapi_state.outputs.present == '1'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/botapi-state.enc
+          key: botapi-state-${{ github.run_id }}
+
+      - name: Wipe temp Bot API data
+        if: always()
+        run: rm -rf /tmp/botapi-data /tmp/botapi-data.tar /tmp/botapi-state.enc
