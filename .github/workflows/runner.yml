@@ -35,8 +35,105 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
+      - name: Mask secrets and derived values
+        env:
+          MASK_PV_REPO_TOKEN: ${{ secrets.PV_REPO_TOKEN }}
+          MASK_MEDIA_BOT_TOKEN: ${{ secrets.MEDIA_BOT_TOKEN }}
+          MASK_TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          MASK_TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          MASK_TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
+          MASK_TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MASK_TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
+          MASK_PROXY_CHAT_ID: ${{ secrets.PROXY_CHAT_ID }}
+          MASK_PB_URL: ${{ secrets.PB_URL }}
+          MASK_PB_PROCESSOR_EMAIL: ${{ secrets.PB_PROCESSOR_EMAIL }}
+          MASK_PB_PROCESSOR_PASSWORD: ${{ secrets.PB_PROCESSOR_PASSWORD }}
+          MASK_PB_USER_EMAIL: ${{ secrets.PB_USER_EMAIL }}
+          MASK_PB_USER_PASSWORD: ${{ secrets.PB_USER_PASSWORD }}
+          MASK_R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          MASK_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          MASK_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          MASK_DRIVE_1_EMAIL: ${{ secrets.DRIVE_1_EMAIL }}
+          MASK_DRIVE_1_CLIENT_ID: ${{ secrets.DRIVE_1_CLIENT_ID }}
+          MASK_DRIVE_1_CLIENT_SECRET: ${{ secrets.DRIVE_1_CLIENT_SECRET }}
+          MASK_DRIVE_1_REFRESH_TOKEN: ${{ secrets.DRIVE_1_REFRESH_TOKEN }}
+          MASK_DRIVE_2_EMAIL: ${{ secrets.DRIVE_2_EMAIL }}
+          MASK_DRIVE_2_CLIENT_ID: ${{ secrets.DRIVE_2_CLIENT_ID }}
+          MASK_DRIVE_2_CLIENT_SECRET: ${{ secrets.DRIVE_2_CLIENT_SECRET }}
+          MASK_DRIVE_2_REFRESH_TOKEN: ${{ secrets.DRIVE_2_REFRESH_TOKEN }}
+          MASK_BOTAPI_STATE_KEY: ${{ secrets.BOTAPI_STATE_KEY }}
+          MASK_INPUT_MESSAGE_ID: ${{ inputs.message_id }}
+          MASK_INPUT_CHAT_ID: ${{ inputs.chat_id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import os
+          import re
+          import urllib.parse
+
+          NAMES = (
+              "PV_REPO_TOKEN", "MEDIA_BOT_TOKEN", "TELEGRAM_API_ID",
+              "TELEGRAM_API_HASH", "TELEGRAM_SESSION", "TELEGRAM_CHAT_ID",
+              "TELEGRAM_LOG_CHAT_ID", "PROXY_CHAT_ID", "PB_URL",
+              "PB_PROCESSOR_EMAIL", "PB_PROCESSOR_PASSWORD", "PB_USER_EMAIL",
+              "PB_USER_PASSWORD", "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID",
+              "R2_SECRET_ACCESS_KEY", "DRIVE_1_EMAIL", "DRIVE_1_CLIENT_ID",
+              "DRIVE_1_CLIENT_SECRET", "DRIVE_1_REFRESH_TOKEN", "DRIVE_2_EMAIL",
+              "DRIVE_2_CLIENT_ID", "DRIVE_2_CLIENT_SECRET", "DRIVE_2_REFRESH_TOKEN",
+              "BOTAPI_STATE_KEY", "INPUT_MESSAGE_ID", "INPUT_CHAT_ID",
+          )
+          seen = set()
+
+          def add(value):
+              if not value:
+                  return
+              for line in str(value).splitlines():
+                  line = line.strip()
+                  if not line or line in seen:
+                      continue
+                  seen.add(line)
+                  escaped = (line.replace("%", "%25")
+                             .replace("\r", "%0D").replace("\n", "%0A"))
+                  print(f"::add-mask::{escaped}", flush=True)
+
+          for name in NAMES:
+              raw = os.environ.get("MASK_" + name, "")
+              if not raw:
+                  continue
+              value = raw.strip()
+              add(value)
+              if len(value) < 4:
+                  continue
+              encoded = value.encode("utf-8")
+              b64 = base64.b64encode(encoded).decode("ascii")
+              b64url = base64.urlsafe_b64encode(encoded).decode("ascii")
+              for variant in (b64, b64.rstrip("="), b64url, b64url.rstrip("=")):
+                  add(variant)
+              for variant in (urllib.parse.quote(value, safe=""),
+                              urllib.parse.quote_plus(value)):
+                  add(variant)
+              # Components used as ids (for example "<bot id>:<secret>").
+              if "://" not in value:
+                  for part in value.split(":"):
+                      if len(part) >= 4:
+                          add(part)
+              else:
+                  parsed = urllib.parse.urlsplit(value)
+                  if parsed.netloc:
+                      add(parsed.netloc)
+                  if parsed.hostname and len(parsed.hostname) >= 4:
+                      add(parsed.hostname)
+              # Numeric ids (e.g. Telegram chat ids) also appear without sign or -100.
+              if re.fullmatch(r"-?\d{4,}", value):
+                  digits = value.lstrip("-")
+                  add(digits)
+                  if digits.startswith("100") and len(digits) >= 9:
+                      add(digits[3:])
+          PY
+
       - name: Checkout private PixVault (sparse)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: Sandeep2062/PixVault
           token: ${{ secrets.PV_REPO_TOKEN }}
@@ -48,7 +145,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout Telegram Bot API binary
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: Sandeep2062/PixVault-Telegram-Bot
           token: ${{ secrets.PV_REPO_TOKEN }}
@@ -58,7 +155,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -87,7 +184,7 @@ jobs:
           python -m pip install --quiet -r pv/proxy-processor/requirements.txt requests boto3 cryptography
 
       - name: Restore encrypted Bot API session state
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: /tmp/botapi-state.enc
           key: botapi-state-${{ github.run_id }}
@@ -184,12 +281,14 @@ jobs:
           BOTAPI_STATE_KEY: ${{ secrets.BOTAPI_STATE_KEY }}
         run: |
           set -euo pipefail
-          rm -f /tmp/botapi-data.tar /tmp/botapi-state.enc
+          rm -f /tmp/botapi-data.tar /tmp/botapi-state.enc /tmp/botapi-state.enc.tmp
           if [ -d /tmp/botapi-data ] && [ -n "$(ls -A /tmp/botapi-data 2>/dev/null)" ]; then
             tar -cf /tmp/botapi-data.tar -C /tmp/botapi-data .
+            # Cache holds only the encrypted archive; rename only after success.
             openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 \
-              -in /tmp/botapi-data.tar -out /tmp/botapi-state.enc \
+              -in /tmp/botapi-data.tar -out /tmp/botapi-state.enc.tmp \
               -pass env:BOTAPI_STATE_KEY
+            mv /tmp/botapi-state.enc.tmp /tmp/botapi-state.enc
             rm -f /tmp/botapi-data.tar
           fi
 
@@ -201,11 +300,11 @@ jobs:
 
       - name: Save encrypted Bot API session state
         if: always() && steps.botapi_state.outputs.present == '1'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: /tmp/botapi-state.enc
           key: botapi-state-${{ github.run_id }}
 
       - name: Wipe temp Bot API data
         if: always()
-        run: rm -rf /tmp/botapi-data /tmp/botapi-data.tar /tmp/botapi-state.enc
+        run: rm -rf /tmp/botapi-data /tmp/botapi-data.tar /tmp/botapi-state.enc /tmp/botapi-state.enc.tmp
