@@ -13,3 +13,21 @@ dispatch a GitHub-hosted Actions runner for media batches (vault drain, proxy co
   `workflow_dispatch` — no pull requests, no forks with secrets.
 
 Workflow: `.github/workflows/runner.yml` (concurrency group keeps one media job at a time).
+
+## Face scan CPU fallback (`face-scan-cpu.yml`)
+
+Second workflow in the same public repo, used when the primary Colab T4 GPU is not
+available. It runs `face-core/run_face_scan.py` from the private PixVault repo on
+the CPU `onnxruntime` provider:
+
+- Triggers: `repository_dispatch` type `face-scan` and manual `workflow_dispatch`
+  (optional `input_prefix`, default `input`, and `limit`).
+- Secrets: `PV_REPO_TOKEN` (read-only checkout of `face-core/`) and `HF_TOKEN`
+  (fine-grained Hugging Face token for the private dataset `San62/pixvault-face`).
+- Input images are read from `input/` in the private dataset; results
+  (`crops`, `embeddings`, `records`, `progress.json`) are pushed to
+  `embeddings/<profile_key>/`. Nothing personal is uploaded as an artifact or
+  printed in the public log (aggregate counts only).
+- No data source is wired yet: with an empty `input/` the job verifies the
+  locked models and provider and exits successfully.
+
