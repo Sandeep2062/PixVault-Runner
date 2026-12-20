@@ -1,20 +1,21 @@
 name: PixVault face scan CPU runner
 
-# CPU fallback for the Colab T4 face core (face-core/run_face_scan.py).
+# Cloud face scan for the PixVault library (face-core/cloud_scan.py).
+# Reads pending media_items from PocketBase, downloads originals via the
+# Telethon user session, runs the face-core models against the enrolled HF
+# anchors and publishes photo_faces + face_reviews back to PocketBase.
 # Public logs print only aggregate counts; no filenames, paths, ids or tokens.
-# Input: images under `input/` in the private HF dataset San62/pixvault-face.
-# Output: embeddings/<profile_key>/ uploaded back to the private dataset.
 on:
   repository_dispatch:
     types: [face-scan]
   workflow_dispatch:
     inputs:
-      input_prefix:
-        description: Prefix in the private HF dataset to scan (default input)
+      limit:
+        description: Optional maximum pending media items for this run
         required: false
         type: string
-      limit:
-        description: Optional maximum number of images
+      max_media_bytes:
+        description: Optional maximum file size in bytes (0 = no cap)
         required: false
         type: string
 
@@ -34,6 +35,12 @@ jobs:
         env:
           MASK_HF_TOKEN: ${{ secrets.HF_TOKEN }}
           MASK_PV_REPO_TOKEN: ${{ secrets.PV_REPO_TOKEN }}
+          MASK_PB_URL: ${{ secrets.PB_URL }}
+          MASK_PB_USER_EMAIL: ${{ secrets.PB_USER_EMAIL }}
+          MASK_PB_USER_PASSWORD: ${{ secrets.PB_USER_PASSWORD }}
+          MASK_TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          MASK_TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          MASK_TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -41,6 +48,11 @@ jobs:
           import os
           import urllib.parse
 
+          NAMES = (
+              "HF_TOKEN", "PV_REPO_TOKEN", "PB_URL", "PB_USER_EMAIL",
+              "PB_USER_PASSWORD", "TELEGRAM_API_ID", "TELEGRAM_API_HASH",
+              "TELEGRAM_SESSION",
+          )
           seen = set()
 
           def add(value):
@@ -55,7 +67,7 @@ jobs:
                              .replace("\r", "%0D").replace("\n", "%0A"))
                   print(f"::add-mask::{escaped}", flush=True)
 
-          for name in ("HF_TOKEN", "PV_REPO_TOKEN"):
+          for name in NAMES:
               raw = os.environ.get("MASK_" + name, "")
               if not raw:
                   continue
@@ -73,39 +85,69 @@ jobs:
                   add(variant)
           PY
 
-      - name: Checkout private PixVault face-core (sparse)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          repository: Sandeep2062/PixVault
-          token: ${{ secrets.PV_REPO_TOKEN }}
-          ref: main
-          path: pv
-          sparse-checkout: |
-            face-core
-          persist-credentials: false
-
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
-      - name: Install dependencies (CPU onnxruntime)
+      - name: Install dependencies (CPU onnxruntime + Telethon)
         run: |
           python -m pip install --quiet --upgrade pip
-          python -m pip install --quiet numpy opencv-python-headless onnxruntime scikit-image huggingface_hub pillow
+          python -m pip install --quiet numpy opencv-python-headless onnxruntime scikit-image huggingface_hub pillow telethon requests
+          python -m pip install --quiet cryptg || true
 
-      - name: Run face scan (CPU fallback)
+      - name: Restore face model cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/pixvault-face/models
+          key: pixvault-face-models-20261220-v1
+
+      - name: Fetch face-core code from private HF dataset
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_REPO: San62/pixvault-face
-          INPUT_PREFIX: ${{ inputs.input_prefix || 'input' }}
-          INPUT_LIMIT: ${{ inputs.limit }}
         run: |
           set -euo pipefail
-          ARGS=(--from-hf --hf-input-prefix "$INPUT_PREFIX" --store /tmp/face_store --push-hf --use-gpu false)
+          mkdir -p pv/face-core
+          python - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+          from huggingface_hub import hf_hub_download
+
+          names = ("face_core.py", "cloud_scan.py", "review_portal.py", "models.lock.json")
+          dst = Path("pv/face-core")
+          for name in names:
+              p = hf_hub_download(
+                  repo_id=os.environ["HF_REPO"],
+                  filename=f"code/{name}",
+                  repo_type="dataset",
+                  token=os.environ["HF_TOKEN"],
+              )
+              shutil.copyfile(p, dst / name)
+          print("code files:", len(names))
+          PY
+
+      - name: Run cloud face scan (CPU)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_REPO: San62/pixvault-face
+          PB_URL: ${{ secrets.PB_URL }}
+          POCKETBASE_URL: ${{ secrets.PB_URL }}
+          PB_USER_EMAIL: ${{ secrets.PB_USER_EMAIL }}
+          PB_USER_PASSWORD: ${{ secrets.PB_USER_PASSWORD }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
+          INPUT_LIMIT: ${{ inputs.limit }}
+          INPUT_MAX_BYTES: ${{ inputs.max_media_bytes }}
+        run: |
+          set -euo pipefail
+          ARGS=(--store /tmp/face_store --models-dir "$HOME/.cache/pixvault-face/models" --use-gpu false)
           if [ -n "${INPUT_LIMIT:-}" ]; then ARGS+=(--limit "$INPUT_LIMIT"); fi
-          python pv/face-core/run_face_scan.py "${ARGS[@]}"
+          if [ -n "${INPUT_MAX_BYTES:-}" ]; then ARGS+=(--max-media-bytes "$INPUT_MAX_BYTES"); fi
+          python pv/face-core/cloud_scan.py "${ARGS[@]}"
 
       - name: Wipe temp face store
         if: always()
-        run: rm -rf /tmp/face_store
+        run: rm -rf /tmp/face_store /tmp/pvface-*
