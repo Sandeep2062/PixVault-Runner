@@ -102,6 +102,24 @@ jobs:
           path: ~/.cache/pixvault-face/models
           key: pixvault-face-models-20261220-v1
 
+      - name: Resolve HF dataset revision
+        id: hfrev
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from huggingface_hub import HfApi
+          info = HfApi(token=os.environ["HF_TOKEN"]).dataset_info("San62/pixvault-face")
+          print(f"sha={info.sha}")
+          PY
+
+      - name: Restore anchor cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/pixvault-face/anchors
+          key: pixvault-face-anchors-${{ steps.hfrev.outputs.sha }}
+
       - name: Fetch face-core code from private HF dataset
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
