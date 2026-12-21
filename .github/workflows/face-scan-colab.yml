@@ -176,7 +176,43 @@ jobs:
           printf '%s' "$GOOGLE_ADC_JSON" > "$HOME/.config/gcloud/application_default_credentials.json"
           chmod 600 "$HOME/.config/gcloud/application_default_credentials.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$HOME/.config/gcloud/application_default_credentials.json"
-          ARGS=(--limit "${INPUT_LIMIT:-25}" --video-frame-stride 1 --max-video-frames 3600)
+          # Pick the run mode: a long video (more frames than one batch cap can
+          # cover) gets its own Colab session with NO frame cap, so every frame
+          # is extracted. Otherwise scan a normal batch.
+          MODE_FILE=/tmp/colab_mode.txt
+          python3 - <<'PY' > "$MODE_FILE"
+          import json, os, urllib.request, urllib.parse
+          base = os.environ["PB_URL"].rstrip("/")
+          def call(path, payload=None, token=None):
+              data = json.dumps(payload).encode() if payload is not None else None
+              r = urllib.request.Request(base + path, data=data)
+              r.add_header("Content-Type", "application/json")
+              if token: r.add_header("Authorization", token)
+              with urllib.request.urlopen(r, timeout=30) as resp:
+                  b = resp.read()
+                  return json.loads(b) if b else {}
+          tok = call("/api/collections/users/auth-with-password",
+                     {"identity": os.environ["PB_USER_EMAIL"],
+                      "password": os.environ["PB_USER_PASSWORD"]})["token"]
+          q = urllib.parse.quote(
+              'is_deleted = false && (faces_scanned = false || faces_scan_version < 10) '
+              '&& mime_type ~ "video/"')
+          res = call(f"/api/collections/media_items/records?perPage=50&sort=-duration&filter={q}", token=tok)
+          items = res.get("items") or []
+          long_id = ""
+          for it in items:
+              dur = float(it.get("duration") or 0) / 1000.0
+              fps = float(it.get("frame_rate") or 30)
+              if dur * fps > 3600:
+                  long_id = it.get("id") or ""
+                  break
+          if long_id:
+              print(f"--media-id {long_id} --only-videos --video-frame-stride 1 --max-video-frames 0")
+          else:
+              print(f"--limit {os.environ.get('INPUT_LIMIT') or 25} --video-frame-stride 1 --max-video-frames 3600")
+          PY
+          read -r -a ARGS < "$MODE_FILE"
+          echo "colab scan args: ${ARGS[*]}"
           colab --auth=adc run --gpu T4 --timeout 0 \
             --env HF_TOKEN="$HF_TOKEN" \
             --env HF_REPO="$HF_REPO" \
