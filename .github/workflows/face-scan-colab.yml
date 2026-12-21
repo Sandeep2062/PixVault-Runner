@@ -213,7 +213,10 @@ jobs:
           PY
           read -r -a ARGS < "$MODE_FILE"
           echo "colab scan args: ${ARGS[*]}"
-          colab --auth=adc run --gpu T4 --timeout 0 \
+          # Retry once on a dropped websocket ("Connection was lost"): the CLI
+          # tears the session down and a fresh run resumes from the pending queue.
+          for attempt in 1 2; do
+            if colab --auth=adc run --gpu T4 --timeout 0 \
             --env HF_TOKEN="$HF_TOKEN" \
             --env HF_REPO="$HF_REPO" \
             --env PB_URL="$PB_URL" \
@@ -245,3 +248,9 @@ jobs:
             --env DRIVE_2_EMAIL="$DRIVE_2_EMAIL" \
             --env GH_TOKEN="$GH_TOKEN" \
             pv/face-core/colab_cloud_scan.py "${ARGS[@]}"
+            then
+              break
+            fi
+            echo "colab run failed (attempt $attempt); retrying in 30s"
+            sleep 30
+          done
