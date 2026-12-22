@@ -7,7 +7,7 @@ name: PixVault face scan CPU runner
 # Public logs print only aggregate counts; no filenames, paths, ids or tokens.
 on:
   repository_dispatch:
-    types: [face-scan]
+    types: [face-scan, face-rematch]
   workflow_dispatch:
     inputs:
       limit:
@@ -164,6 +164,13 @@ jobs:
           ARGS=(--store /tmp/face_store --models-dir "$HOME/.cache/pixvault-face/models" --use-gpu false)
           if [ -n "${INPUT_LIMIT:-}" ]; then ARGS+=(--limit "$INPUT_LIMIT"); fi
           if [ -n "${INPUT_MAX_BYTES:-}" ]; then ARGS+=(--max-media-bytes "$INPUT_MAX_BYTES"); fi
+          # A face-rematch dispatch re-scores faces already in PocketBase against
+          # the current anchors (a person added after the library was scanned).
+          # No download, no detection: it only needs the anchors.
+          if [ "${GITHUB_EVENT_NAME:-}" = "repository_dispatch" ] && \
+             [ "${{ github.event.action }}" = "face-rematch" ]; then
+            ARGS+=(--rematch)
+          fi
           python pv/face-core/cloud_scan.py "${ARGS[@]}"
 
       - name: Wipe temp face store
