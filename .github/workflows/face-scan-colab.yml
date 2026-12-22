@@ -215,6 +215,9 @@ jobs:
           echo "colab scan args: ${ARGS[*]}"
           # Retry once on a dropped websocket ("Connection was lost"): the CLI
           # tears the session down and a fresh run resumes from the pending queue.
+          # A failed run must exit non-zero so the worker sees the failure and
+          # falls back to the CPU runner instead of treating it as success.
+          colab_ok=0
           for attempt in 1 2; do
             if colab --auth=adc run --gpu T4 --timeout 0 \
             --env HF_TOKEN="$HF_TOKEN" \
@@ -249,8 +252,13 @@ jobs:
             --env GH_TOKEN="$GH_TOKEN" \
             pv/face-core/colab_cloud_scan.py "${ARGS[@]}"
             then
+              colab_ok=1
               break
             fi
             echo "colab run failed (attempt $attempt); retrying in 30s"
             sleep 30
           done
+          if [ "$colab_ok" != "1" ]; then
+            echo "colab run failed after 2 attempts; exiting non-zero for CPU fallback"
+            exit 1
+          fi
