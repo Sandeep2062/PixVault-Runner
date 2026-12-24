@@ -15,7 +15,11 @@ on:
         required: false
         type: string
       message_id:
-        description: Telegram message id (cleanup task only)
+        description: Telegram MTProto message id (cleanup task only)
+        required: false
+        type: string
+      bot_message_id:
+        description: Telegram Bot API message id (cleanup task only)
         required: false
         type: string
       chat_id:
@@ -64,6 +68,7 @@ jobs:
           MASK_DRIVE_2_REFRESH_TOKEN: ${{ secrets.DRIVE_2_REFRESH_TOKEN }}
           MASK_BOTAPI_STATE_KEY: ${{ secrets.BOTAPI_STATE_KEY }}
           MASK_INPUT_MESSAGE_ID: ${{ inputs.message_id }}
+          MASK_INPUT_BOT_MESSAGE_ID: ${{ inputs.bot_message_id }}
           MASK_INPUT_CHAT_ID: ${{ inputs.chat_id }}
         run: |
           set -euo pipefail
@@ -83,7 +88,7 @@ jobs:
               "R2_SECRET_ACCESS_KEY", "DRIVE_1_EMAIL", "DRIVE_1_CLIENT_ID",
               "DRIVE_1_CLIENT_SECRET", "DRIVE_1_REFRESH_TOKEN", "DRIVE_2_EMAIL",
               "DRIVE_2_CLIENT_ID", "DRIVE_2_CLIENT_SECRET", "DRIVE_2_REFRESH_TOKEN",
-              "BOTAPI_STATE_KEY", "INPUT_MESSAGE_ID", "INPUT_CHAT_ID",
+              "BOTAPI_STATE_KEY", "INPUT_MESSAGE_ID", "INPUT_BOT_MESSAGE_ID", "INPUT_CHAT_ID",
           )
           seen = set()
 
@@ -265,12 +270,13 @@ jobs:
           TASK: ${{ github.event_name == 'repository_dispatch' && github.event.action || inputs.task }}
           INPUT_LIMIT: ${{ inputs.limit }}
           INPUT_MESSAGE_ID: ${{ inputs.message_id }}
+          INPUT_BOT_MESSAGE_ID: ${{ inputs.bot_message_id }}
           INPUT_CHAT_ID: ${{ inputs.chat_id }}
         run: |
           set -euo pipefail
           ARGS=()
           if [ "$TASK" = "cleanup" ]; then
-            ARGS=(--message-id "${INPUT_MESSAGE_ID:-0}")
+            ARGS=(--message-id "${INPUT_MESSAGE_ID:-0}" --bot-message-id "${INPUT_BOT_MESSAGE_ID:-0}")
             if [ -n "${INPUT_CHAT_ID:-}" ]; then ARGS+=(--chat-id "${INPUT_CHAT_ID}"); fi
           elif [ -n "${INPUT_LIMIT:-}" ]; then
             ARGS=(--limit "${INPUT_LIMIT}")
