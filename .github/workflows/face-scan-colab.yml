@@ -158,7 +158,6 @@ jobs:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          VAULT_R2_BUCKET: ${{ secrets.VAULT_R2_BUCKET }}
           DRIVE_1_CLIENT_ID: ${{ secrets.DRIVE_1_CLIENT_ID }}
           DRIVE_1_CLIENT_SECRET: ${{ secrets.DRIVE_1_CLIENT_SECRET }}
           DRIVE_1_REFRESH_TOKEN: ${{ secrets.DRIVE_1_REFRESH_TOKEN }}
@@ -240,7 +239,6 @@ jobs:
             --env R2_ACCOUNT_ID="$R2_ACCOUNT_ID" \
             --env R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
             --env R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
-            --env VAULT_R2_BUCKET="$VAULT_R2_BUCKET" \
             --env DRIVE_1_CLIENT_ID="$DRIVE_1_CLIENT_ID" \
             --env DRIVE_1_CLIENT_SECRET="$DRIVE_1_CLIENT_SECRET" \
             --env DRIVE_1_REFRESH_TOKEN="$DRIVE_1_REFRESH_TOKEN" \
