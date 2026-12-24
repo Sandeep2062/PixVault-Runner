@@ -26,6 +26,10 @@ on:
         description: Optional chat id override (cleanup task only; defaults to vault chat)
         required: false
         type: string
+      prashna_user:
+        description: Optional Prashna Telegram username or numeric id (admin-promote only)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -70,6 +74,7 @@ jobs:
           MASK_INPUT_MESSAGE_ID: ${{ inputs.message_id }}
           MASK_INPUT_BOT_MESSAGE_ID: ${{ inputs.bot_message_id }}
           MASK_INPUT_CHAT_ID: ${{ inputs.chat_id }}
+          MASK_INPUT_PRASHNA_USER: ${{ inputs.prashna_user }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -88,7 +93,7 @@ jobs:
               "R2_SECRET_ACCESS_KEY", "DRIVE_1_EMAIL", "DRIVE_1_CLIENT_ID",
               "DRIVE_1_CLIENT_SECRET", "DRIVE_1_REFRESH_TOKEN", "DRIVE_2_EMAIL",
               "DRIVE_2_CLIENT_ID", "DRIVE_2_CLIENT_SECRET", "DRIVE_2_REFRESH_TOKEN",
-              "BOTAPI_STATE_KEY", "INPUT_MESSAGE_ID", "INPUT_BOT_MESSAGE_ID", "INPUT_CHAT_ID",
+              "BOTAPI_STATE_KEY", "INPUT_MESSAGE_ID", "INPUT_BOT_MESSAGE_ID", "INPUT_CHAT_ID", "INPUT_PRASHNA_USER",
           )
           seen = set()
 
@@ -272,6 +277,7 @@ jobs:
           INPUT_MESSAGE_ID: ${{ inputs.message_id }}
           INPUT_BOT_MESSAGE_ID: ${{ inputs.bot_message_id }}
           INPUT_CHAT_ID: ${{ inputs.chat_id }}
+          PRASHNA_USERNAME: ${{ inputs.prashna_user }}
         run: |
           set -euo pipefail
           ARGS=()
