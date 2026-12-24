@@ -43,6 +43,15 @@ jobs:
           MASK_TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
           MASK_MEDIA_BOT_TOKEN: ${{ secrets.MEDIA_BOT_TOKEN }}
           MASK_BOT_TOKENS_JSON: ${{ secrets.BOT_TOKENS_JSON }}
+          MASK_R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          MASK_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          MASK_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          MASK_DRIVE_1_CLIENT_ID: ${{ secrets.DRIVE_1_CLIENT_ID }}
+          MASK_DRIVE_1_CLIENT_SECRET: ${{ secrets.DRIVE_1_CLIENT_SECRET }}
+          MASK_DRIVE_1_REFRESH_TOKEN: ${{ secrets.DRIVE_1_REFRESH_TOKEN }}
+          MASK_DRIVE_2_CLIENT_ID: ${{ secrets.DRIVE_2_CLIENT_ID }}
+          MASK_DRIVE_2_CLIENT_SECRET: ${{ secrets.DRIVE_2_CLIENT_SECRET }}
+          MASK_DRIVE_2_REFRESH_TOKEN: ${{ secrets.DRIVE_2_REFRESH_TOKEN }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -54,6 +63,9 @@ jobs:
               "HF_TOKEN", "PV_REPO_TOKEN", "PB_URL", "PB_USER_EMAIL",
               "PB_USER_PASSWORD", "TELEGRAM_API_ID", "TELEGRAM_API_HASH",
               "TELEGRAM_SESSION", "MEDIA_BOT_TOKEN", "BOT_TOKENS_JSON",
+              "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY",
+              "DRIVE_1_CLIENT_ID", "DRIVE_1_CLIENT_SECRET", "DRIVE_1_REFRESH_TOKEN",
+              "DRIVE_2_CLIENT_ID", "DRIVE_2_CLIENT_SECRET", "DRIVE_2_REFRESH_TOKEN",
           )
           seen = set()
 
@@ -95,7 +107,7 @@ jobs:
       - name: Install dependencies (CPU onnxruntime + Telethon)
         run: |
           python -m pip install --quiet --upgrade pip
-          python -m pip install --quiet numpy opencv-python-headless onnxruntime scikit-image huggingface_hub pillow telethon requests
+          python -m pip install --quiet numpy opencv-python-headless onnxruntime scikit-image huggingface_hub pillow telethon requests boto3
           python -m pip install --quiet cryptg || true
 
       - name: Restore face model cache
@@ -161,6 +173,18 @@ jobs:
           TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
           MEDIA_BOT_TOKEN: ${{ secrets.MEDIA_BOT_TOKEN }}
           BOT_TOKENS_JSON: ${{ secrets.BOT_TOKENS_JSON }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          VAULT_R2_BUCKET: ${{ secrets.VAULT_R2_BUCKET }}
+          DRIVE_1_CLIENT_ID: ${{ secrets.DRIVE_1_CLIENT_ID }}
+          DRIVE_1_CLIENT_SECRET: ${{ secrets.DRIVE_1_CLIENT_SECRET }}
+          DRIVE_1_REFRESH_TOKEN: ${{ secrets.DRIVE_1_REFRESH_TOKEN }}
+          DRIVE_1_EMAIL: ${{ secrets.DRIVE_1_EMAIL }}
+          DRIVE_2_CLIENT_ID: ${{ secrets.DRIVE_2_CLIENT_ID }}
+          DRIVE_2_CLIENT_SECRET: ${{ secrets.DRIVE_2_CLIENT_SECRET }}
+          DRIVE_2_REFRESH_TOKEN: ${{ secrets.DRIVE_2_REFRESH_TOKEN }}
+          DRIVE_2_EMAIL: ${{ secrets.DRIVE_2_EMAIL }}
           INPUT_LIMIT: ${{ inputs.limit }}
           INPUT_MAX_BYTES: ${{ inputs.max_media_bytes }}
         run: |
