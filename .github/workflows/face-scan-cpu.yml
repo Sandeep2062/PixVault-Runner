@@ -42,6 +42,8 @@ jobs:
           MASK_TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           MASK_TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
           MASK_MEDIA_BOT_TOKEN: ${{ secrets.MEDIA_BOT_TOKEN }}
+          MASK_TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          MASK_TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
           MASK_BOT_TOKENS_JSON: ${{ secrets.BOT_TOKENS_JSON }}
           MASK_R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           MASK_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -62,7 +64,7 @@ jobs:
           NAMES = (
               "HF_TOKEN", "PV_REPO_TOKEN", "PB_URL", "PB_USER_EMAIL",
               "PB_USER_PASSWORD", "TELEGRAM_API_ID", "TELEGRAM_API_HASH",
-              "TELEGRAM_SESSION", "MEDIA_BOT_TOKEN", "BOT_TOKENS_JSON",
+              "TELEGRAM_SESSION", "MEDIA_BOT_TOKEN", "TELEGRAM_BOT_TOKEN", "TELEGRAM_LOG_CHAT_ID", "BOT_TOKENS_JSON",
               "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY",
               "DRIVE_1_CLIENT_ID", "DRIVE_1_CLIENT_SECRET", "DRIVE_1_REFRESH_TOKEN",
               "DRIVE_2_CLIENT_ID", "DRIVE_2_CLIENT_SECRET", "DRIVE_2_REFRESH_TOKEN",
@@ -203,3 +205,45 @@ jobs:
       - name: Wipe temp face store
         if: always()
         run: rm -rf /tmp/face_store /tmp/pvface-*
+
+      - name: Alert Telegram on failure
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_LOG_CHAT_ID: ${{ secrets.TELEGRAM_LOG_CHAT_ID }}
+          RUN_WORKFLOW: ${{ github.workflow }}
+          RUN_TASK: ${{ github.event_name == 'repository_dispatch' && github.event.action || '' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import urllib.parse
+          import urllib.request
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat = os.environ.get("TELEGRAM_LOG_CHAT_ID", "").strip()
+          if not token or not chat:
+              print("alert skipped: Telegram secrets missing")
+              raise SystemExit(0)
+          workflow = os.environ.get("RUN_WORKFLOW", "PixVault runner")
+          task = os.environ.get("RUN_TASK", "").strip()
+          url = os.environ.get("RUN_URL", "").strip()
+          text = f"🚨 {workflow} FAILED" + (f" ({task})" if task else "")
+          if url:
+              text += f"\n{url}"
+          text += "\nCheck the GitHub Actions run."
+          data = urllib.parse.urlencode({
+              "chat_id": chat,
+              "text": text,
+              "disable_web_page_preview": "true",
+          }).encode()
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/sendMessage", data=data)
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  print("alert sent:", resp.status)
+          except Exception as e:
+              print("alert failed:", type(e).__name__)
+              raise SystemExit(1)
+          PY
