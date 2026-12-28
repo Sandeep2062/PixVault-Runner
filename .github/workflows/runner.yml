@@ -279,6 +279,8 @@ jobs:
           INPUT_BOT_MESSAGE_ID: ${{ inputs.bot_message_id }}
           INPUT_CHAT_ID: ${{ inputs.chat_id }}
           PRASHNA_USERNAME: ${{ inputs.prashna_user }}
+          RUNNER_BATCH_LIMIT: "25"
+          RUNNER_PROXY_LIMIT: "15"
         run: |
           set -euo pipefail
           ARGS=()
