@@ -110,6 +110,7 @@ jobs:
         run: |
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet numpy opencv-python-headless onnxruntime scikit-image huggingface_hub pillow pillow-heif telethon requests boto3
+          python -m pip install --quiet pillow-avif-plugin || true
           python -m pip install --quiet cryptg || true
 
       - name: Restore face model cache
