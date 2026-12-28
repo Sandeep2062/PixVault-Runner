@@ -209,7 +209,7 @@ jobs:
           if long_id:
               print(f"--media-id {long_id} --only-videos --video-frame-stride 1 --max-video-frames 0")
           else:
-              print(f"--limit {os.environ.get('INPUT_LIMIT') or 25} --video-frame-stride 1 --max-video-frames 3600")
+              print(f"--limit {os.environ.get('INPUT_LIMIT') or 60} --video-frame-stride 1 --max-video-frames 3600")
           PY
           read -r -a ARGS < "$MODE_FILE"
           echo "colab scan args: ${ARGS[*]}"
