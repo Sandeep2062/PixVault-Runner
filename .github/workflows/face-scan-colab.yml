@@ -213,12 +213,19 @@ jobs:
           PY
           read -r -a ARGS < "$MODE_FILE"
           echo "colab scan args: ${ARGS[*]}"
-          # Retry once on a dropped websocket ("Connection was lost"): the CLI
-          # tears the session down and a fresh run resumes from the pending queue.
-          # A failed run must exit non-zero so the worker sees the failure and
-          # falls back to the CPU runner instead of treating it as success.
+          # Retry on a dropped websocket ("Connection was lost") and on Colab's
+          # transient T4 capacity 503: the CLI tears the session down and a fresh
+          # run resumes from the pending queue. A failed run must exit non-zero
+          # so the worker sees the failure and falls back to the CPU runner
+          # instead of treating it as success.
           colab_ok=0
-          for attempt in 1 2; do
+          attempt=0
+          for delay in 0 30 60 120; do
+            if [ "$delay" -gt 0 ]; then
+              echo "colab run failed (attempt $attempt); retrying in ${delay}s"
+              sleep "$delay"
+            fi
+            attempt=$((attempt + 1))
             if colab --auth=adc run --gpu T4 --timeout 0 \
             --env HF_TOKEN="$HF_TOKEN" \
             --env HF_REPO="$HF_REPO" \
@@ -249,16 +256,14 @@ jobs:
             --env DRIVE_2_REFRESH_TOKEN="$DRIVE_2_REFRESH_TOKEN" \
             --env DRIVE_2_EMAIL="$DRIVE_2_EMAIL" \
             --env GH_TOKEN="$GH_TOKEN" \
-            pv/face-core/colab_cloud_scan.py "${ARGS[@]}"
+            pv/face-core/colab_cloud_scan.py "${ARGS[@]}" 2>&1 | tee -a /tmp/colab_scan.log
             then
               colab_ok=1
               break
             fi
-            echo "colab run failed (attempt $attempt); retrying in 30s"
-            sleep 30
           done
           if [ "$colab_ok" != "1" ]; then
-            echo "colab run failed after 2 attempts; exiting non-zero for CPU fallback"
+            echo "colab run failed after $attempt attempts; exiting non-zero for CPU fallback"
             exit 1
           fi
 
@@ -285,10 +290,22 @@ jobs:
           workflow = os.environ.get("RUN_WORKFLOW", "PixVault runner")
           task = os.environ.get("RUN_TASK", "").strip()
           url = os.environ.get("RUN_URL", "").strip()
-          text = f"🚨 {workflow} FAILED" + (f" ({task})" if task else "")
-          if url:
-              text += f"\n{url}"
-          text += "\nCheck the GitHub Actions run."
+          busy = False
+          try:
+              with open("/tmp/colab_scan.log", "r", encoding="utf-8", errors="replace") as fh:
+                  log_text = fh.read()
+              busy = "HTTP 503" in log_text or "allocating T4" in log_text
+          except OSError:
+              pass
+          if busy:
+              text = f"ℹ️ {workflow}: Colab T4 was busy (503) — the CPU fallback will scan the pending photos."
+              if url:
+                  text += f"\n{url}"
+          else:
+              text = f"🚨 {workflow} FAILED" + (f" ({task})" if task else "")
+              if url:
+                  text += f"\n{url}"
+              text += "\nCheck the GitHub Actions run."
           data = urllib.parse.urlencode({
               "chat_id": chat,
               "text": text,
