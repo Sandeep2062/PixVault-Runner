@@ -31,3 +31,12 @@ the CPU `onnxruntime` provider:
 - No data source is wired yet: with an empty `input/` the job verifies the
   locked models and provider and exits successfully.
 
+## License
+
+Licensed under the [Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0)](LICENSE).
+
+- **No commercial use** — you may not use this project, or any fork or derivative of it, for commercial purposes.
+- **Credit required** — if you fork, reuse, or redistribute it (or any part of it), you must credit **Sandeep Khadka** ([@Sandeep2062](https://github.com/Sandeep2062)) and link back to this repository.
+- **Indicate changes** — note if you modified the original.
+
+See [LICENSE](LICENSE) for the full text.
