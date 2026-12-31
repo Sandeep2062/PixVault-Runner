@@ -179,9 +179,10 @@ jobs:
           printf '%s' "$GOOGLE_ADC_JSON" > "$HOME/.config/gcloud/application_default_credentials.json"
           chmod 600 "$HOME/.config/gcloud/application_default_credentials.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$HOME/.config/gcloud/application_default_credentials.json"
-          # Pick the run mode: a long video (more frames than one batch cap can
-          # cover) gets its own Colab session with NO frame cap, so every frame
-          # is extracted. Otherwise scan a normal batch.
+          # Pick the run mode: EVERY pending video gets its own dedicated Colab
+          # T4 session with NO frame cap (unlimited frames, stride 1) so the
+          # whole video is scanned end-to-end. Once no videos are pending, scan
+          # a photo-only batch (--skip-videos) so photos stay fast.
           MODE_FILE=/tmp/colab_mode.txt
           python3 - <<'PY' > "$MODE_FILE"
           import json, os, urllib.request, urllib.parse
@@ -198,21 +199,16 @@ jobs:
                      {"identity": os.environ["PB_USER_EMAIL"],
                       "password": os.environ["PB_USER_PASSWORD"]})["token"]
           q = urllib.parse.quote(
-              'is_deleted = false && (faces_scanned = false || faces_scan_version < 10) '
+              'is_deleted = false && telegram_message_id > 0 '
+              '&& (faces_scanned = false || faces_scan_version < 10) '
               '&& mime_type ~ "video/"')
-          res = call(f"/api/collections/media_items/records?perPage=50&sort=-duration&filter={q}", token=tok)
+          res = call(f"/api/collections/media_items/records?perPage=1&sort=uploaded_at&filter={q}", token=tok)
           items = res.get("items") or []
-          long_id = ""
-          for it in items:
-              dur = float(it.get("duration") or 0) / 1000.0
-              fps = float(it.get("frame_rate") or 30)
-              if dur * fps > 3600:
-                  long_id = it.get("id") or ""
-                  break
-          if long_id:
-              print(f"--media-id {long_id} --only-videos --video-frame-stride 1 --max-video-frames 0")
+          video_id = (items[0].get("id") or "") if items else ""
+          if video_id:
+              print(f"--media-id {video_id} --only-videos --limit 1 --video-frame-stride 1 --max-video-frames 0")
           else:
-              print(f"--limit {os.environ.get('INPUT_LIMIT') or 60} --video-frame-stride 1 --max-video-frames 3600")
+              print(f"--limit {os.environ.get('INPUT_LIMIT') or 60} --skip-videos")
           PY
           read -r -a ARGS < "$MODE_FILE"
           echo "colab scan args: ${ARGS[*]}"
@@ -245,6 +241,7 @@ jobs:
             --env TELEGRAM_BOT_TOKEN="$TELEGRAM_BOT_TOKEN" \
             --env BOT_TOKENS_JSON="$BOT_TOKENS_JSON" \
             --env PB_BACKUP_CHAT_ID="$PB_BACKUP_CHAT_ID" \
+            --env BOT_API_FORWARD_CHAT_ID="$PB_BACKUP_CHAT_ID" \
             --env TELEGRAM_CHAT_ID="$TELEGRAM_CHAT_ID" \
             --env TELEGRAM_LOG_CHAT_ID="$TELEGRAM_LOG_CHAT_ID" \
             --env R2_ACCOUNT_ID="$R2_ACCOUNT_ID" \
