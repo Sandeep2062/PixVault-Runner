@@ -1,0 +1,198 @@
+name: PixVault verify large video proxies
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Mask secrets
+        env:
+          MASK_TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
+          MASK_TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          MASK_PB_USER_PASSWORD: ${{ secrets.PB_USER_PASSWORD }}
+          MASK_PB_PROCESSOR_PASSWORD: ${{ secrets.PB_PROCESSOR_PASSWORD }}
+          MASK_MEDIA_BOT_TOKEN: ${{ secrets.MEDIA_BOT_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          for name in ("TELEGRAM_SESSION", "TELEGRAM_API_HASH", "PB_USER_PASSWORD",
+                       "PB_PROCESSOR_PASSWORD", "MEDIA_BOT_TOKEN"):
+              v = os.environ.get("MASK_" + name, "").strip()
+              if v:
+                  print("::add-mask::" + v.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+          PY
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet requests telethon
+
+      - name: Verify large video proxies
+        env:
+          PB_URL: ${{ secrets.PB_URL }}
+          PB_USER_EMAIL: ${{ secrets.PB_USER_EMAIL }}
+          PB_USER_PASSWORD: ${{ secrets.PB_USER_PASSWORD }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
+        run: |
+          python - <<'PY'
+          import asyncio
+          import json
+          import os
+          import struct
+          import urllib.parse
+          import urllib.request
+
+          from telethon import TelegramClient
+          from telethon.sessions import StringSession
+
+          base = os.environ["PB_URL"].rstrip("/")
+          body = json.dumps({
+              "identity": os.environ["PB_USER_EMAIL"],
+              "password": os.environ["PB_USER_PASSWORD"],
+          }).encode()
+          req = urllib.request.Request(
+              base + "/api/collections/users/auth-with-password", body,
+              {"Content-Type": "application/json"})
+          tok = json.load(urllib.request.urlopen(req, timeout=30))["token"]
+
+          def all_rows(flt, fields):
+              out, page = [], 1
+              while True:
+                  params = {"perPage": 200, "page": page, "filter": flt, "fields": fields}
+                  url = base + "/api/collections/media_items/records?" + urllib.parse.urlencode(params)
+                  req = urllib.request.Request(url, headers={"Authorization": tok})
+                  d = json.load(urllib.request.urlopen(req, timeout=60))
+                  out += d["items"]
+                  if page >= d.get("totalPages", 1):
+                      break
+                  page += 1
+              return out
+
+          def boxes(data, start=0, end=None):
+              if end is None:
+                  end = len(data)
+              i = start
+              while i + 8 <= end:
+                  size, typ = struct.unpack(">I4s", data[i:i + 8])
+                  hdr = 8
+                  if size == 1:
+                      if i + 16 > end:
+                          return
+                      size = struct.unpack(">Q", data[i + 8:i + 16])[0]
+                      hdr = 16
+                  elif size == 0:
+                      size = end - i
+                  if size < hdr:
+                      return
+                  yield i, typ, hdr, size
+                  i += size
+
+          def parse_dims(data):
+              moov = None
+              for i, typ, hdr, size in boxes(data):
+                  if typ == b"moov":
+                      if i + size > len(data):
+                          return None
+                      moov = (i, hdr, size)
+                      break
+              if moov is None:
+                  return None
+              mi, mhdr, msize = moov
+              tracks = []
+              for i, typ, hdr, size in boxes(data, mi + mhdr, mi + msize):
+                  if typ != b"trak":
+                      continue
+                  tkhd = None
+                  hdlr_type = None
+                  codec = None
+                  for j, t2, h2, s2 in boxes(data, i + hdr, i + size):
+                      if t2 == b"tkhd":
+                          tkhd = data[j + h2:j + s2]
+                      elif t2 == b"mdia":
+                          for k, t3, h3, s3 in boxes(data, j + h2, j + s2):
+                              if t3 == b"hdlr":
+                                  b = data[k + h3:k + s3]
+                                  if len(b) >= 12:
+                                      hdlr_type = b[8:12].decode("latin-1")
+                              elif t3 == b"minf":
+                                  for m, t4, h4, s4 in boxes(data, k + h3, k + s3):
+                                      if t4 == b"stbl":
+                                          for n, t5, h5, s5 in boxes(data, m + h4, m + s4):
+                                              if t5 == b"stsd":
+                                                  b = data[n + h5:n + s5]
+                                                  if len(b) >= 16:
+                                                      codec = b[12:16].decode("latin-1")
+                  if hdlr_type == "vide" and tkhd is not None and len(tkhd) >= 84:
+                      w_off = 84 if tkhd[0] == 1 else 76
+                      if len(tkhd) >= w_off + 8:
+                          w = struct.unpack(">I", tkhd[w_off:w_off + 4])[0] / 65536.0
+                          h = struct.unpack(">I", tkhd[w_off + 4:w_off + 8])[0] / 65536.0
+                          tracks.append((int(round(w)), int(round(h)), codec))
+              if not tracks:
+                  return None
+              tracks.sort(key=lambda t: t[0] * t[1], reverse=True)
+              return {"width": tracks[0][0], "height": tracks[0][1], "codec": tracks[0][2]}
+
+          fields = ("id,width,height,proxy_message_id,proxy_chat_id,proxy_size,"
+                    "proxy_profile,proxy_verified,is_motion_photo")
+          rows = all_rows('is_deleted != true && mime_type ~ "video/" && proxy_status = "ready" && proxy_size > 20000000', fields)
+          print(f"VIDCHK ROWS {len(rows)}")
+
+          async def main():
+              client = TelegramClient(
+                  StringSession(os.environ["TELEGRAM_SESSION"]),
+                  int(os.environ["TELEGRAM_API_ID"]), os.environ["TELEGRAM_API_HASH"])
+              await client.connect()
+              bad = 0
+              for r in sorted(rows, key=lambda x: x["id"]):
+                  try:
+                      msg = await client.get_messages(int(r["proxy_chat_id"]), ids=int(r["proxy_message_id"]))
+                      doc = msg.document
+                      doc_size = int(doc.size) if doc else 0
+                      buf = bytearray()
+                      parsed = None
+                      async for chunk in client.iter_download(msg.media, request_size=512 * 1024):
+                          buf.extend(chunk)
+                          parsed = parse_dims(bytes(buf))
+                          if parsed is not None or len(buf) >= 8 * 1024 * 1024:
+                              break
+                      if parsed is None:
+                          raise RuntimeError("no video track in prefix")
+                      sw, sh = r.get("width") or 0, r.get("height") or 0
+                      pw, ph = parsed["width"], parsed["height"]
+                      sl, ss = max(sw, sh), min(sw, sh)
+                      pl, ps = max(pw, ph), min(pw, ph)
+                      aspect_ok = bool(ss and abs(pl / ps - sl / ss) / (sl / ss) <= 0.03)
+                      exp_short = min(ss, 1080) if ss else 0
+                      short_ok = bool(exp_short and abs(ps - exp_short) <= max(2, exp_short * 0.02))
+                      codec_ok = parsed["codec"] in ("avc1", "avc3")
+                      size_ok = doc_size == int(r.get("proxy_size") or 0)
+                      ok = aspect_ok and short_ok and codec_ok and size_ok
+                      if not ok:
+                          bad += 1
+                      print(f"VIDCHK {r['id']} stored {sw}x{sh} proxy {pw}x{ph} codec {parsed['codec']} "
+                            f"size_ok {size_ok} aspect_ok {aspect_ok} short_ok {short_ok} ok {ok}")
+                  except Exception as exc:  # noqa: BLE001
+                      bad += 1
+                      print(f"VIDCHK {r['id']} ERROR {type(exc).__name__}")
+              await client.disconnect()
+              print(f"VIDCHK TOTAL {len(rows)} BAD {bad}")
+              if bad:
+                  raise SystemExit(1)
+
+          asyncio.run(main())
+          PY
