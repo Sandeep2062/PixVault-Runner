@@ -1,0 +1,109 @@
+name: PixVault cleanup old proxy messages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Mask secrets
+        env:
+          MASK_TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
+          MASK_TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          MASK_PB_USER_PASSWORD: ${{ secrets.PB_USER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          for name in ("TELEGRAM_SESSION", "TELEGRAM_API_HASH", "PB_USER_PASSWORD"):
+              v = os.environ.get("MASK_" + name, "").strip()
+              if v:
+                  print("::add-mask::" + v.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+          PY
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet requests telethon
+
+      - name: Delete old proxy messages
+        env:
+          PB_URL: ${{ secrets.PB_URL }}
+          PB_USER_EMAIL: ${{ secrets.PB_USER_EMAIL }}
+          PB_USER_PASSWORD: ${{ secrets.PB_USER_PASSWORD }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
+        run: |
+          python - <<'PY'
+          import asyncio
+          import json
+          import os
+          import urllib.parse
+          import urllib.request
+
+          from telethon import TelegramClient
+          from telethon.sessions import StringSession
+
+          OLD = json.loads("""[{"id": "13bmgbbn8vxugd1", "chat": -1005684200733, "msg": 147}, {"id": "1v6c7lnl1hye2se", "chat": -1005684200733, "msg": 137}, {"id": "3jcmy2pvuuj1trq", "chat": -1005684200733, "msg": 132}, {"id": "5lr5gw1t278muy8", "chat": -1005684200733, "msg": 138}, {"id": "6mdat16d4j3vfok", "chat": -1005684200733, "msg": 145}, {"id": "936k287lzr6j4jp", "chat": -1005684200733, "msg": 144}, {"id": "b0r5taag4qbe6y7", "chat": -1005684200733, "msg": 133}, {"id": "b9syxiqg9qs7u7g", "chat": -1005684200733, "msg": 134}, {"id": "de4fni0968l5v4i", "chat": -1005684200733, "msg": 139}, {"id": "gkrkklpzc1nc1np", "chat": -1005684200733, "msg": 146}, {"id": "r3qt729c1jbmlt2", "chat": -1005684200733, "msg": 142}, {"id": "v28p2psopv4w78b", "chat": -1005684200733, "msg": 135}, {"id": "v6jxha1x7ajpqpj", "chat": -1005684200733, "msg": 143}, {"id": "wzmipdncwo34t8d", "chat": -1005684200733, "msg": 136}, {"id": "ykjmt7iad3l3z4b", "chat": -1005684200733, "msg": 141}, {"id": "z8ieykv8rvtc7q0", "chat": -1005684200733, "msg": 140}, {"id": "5dz51ufzbgd6ukt", "chat": -1005684200733, "msg": 158}, {"id": "7ogast2f8hory5h", "chat": -1005684200733, "msg": 154}, {"id": "gel9qpm6x9u00xt", "chat": -1005684200733, "msg": 159}, {"id": "gjgp22eammd3y8n", "chat": -1005684200733, "msg": 157}, {"id": "nnznfpgvnxv08ul", "chat": -1005684200733, "msg": 152}, {"id": "rz874gmvru6603i", "chat": -1005684200733, "msg": 156}, {"id": "xt2qt0qlq82bwp1", "chat": -1005684200733, "msg": 155}, {"id": "yscczq107up32pu", "chat": -1005684200733, "msg": 153}, {"id": "0uzbxxpww5ie1mw", "chat": -1005684200733, "msg": 117}, {"id": "28ymap15qt0ewsw", "chat": -1005684200733, "msg": 172}, {"id": "4bvtam1m53x2x7h", "chat": -1005684200733, "msg": 112}, {"id": "4qp7xcpiapppe7q", "chat": -1005684200733, "msg": 173}, {"id": "4utbd3ca1uq2dnm", "chat": -1005684200733, "msg": 116}, {"id": "a3pigis4degxqnm", "chat": -1005684200733, "msg": 176}, {"id": "az9j0nbuebp4aom", "chat": -1005684200733, "msg": 110}, {"id": "e7mot0ef4pqepgi", "chat": -1005684200733, "msg": 178}, {"id": "f8uctvac6fanzq5", "chat": -1005684200733, "msg": 113}, {"id": "gshh6a3r961vprl", "chat": -1005684200733, "msg": 180}, {"id": "j0vrrfd2zlbzhz4", "chat": -1005684200733, "msg": 108}, {"id": "jmggvjp9690fni9", "chat": -1005684200733, "msg": 115}, {"id": "lmh3xyeeu8p8xtl", "chat": -1005684200733, "msg": 111}, {"id": "m7rup3kyd43s0gh", "chat": -1005684200733, "msg": 175}, {"id": "mr4ifolow9isem1", "chat": -1005684200733, "msg": 174}, {"id": "no9fo5vcspb6mjx", "chat": -1005684200733, "msg": 181}, {"id": "rel8mxp9598odky", "chat": -1005684200733, "msg": 114}, {"id": "rvad5dkifapwxr0", "chat": -1005684200733, "msg": 177}, {"id": "tnktk1zmytx2zdk", "chat": -1005684200733, "msg": 109}, {"id": "xbz3t8d9lip8r7e", "chat": -1005684200733, "msg": 179}, {"id": "1xks1ahpdlrvw41", "chat": -1005684200733, "msg": 170}, {"id": "81nyikqnulcxmfe", "chat": -1005684200733, "msg": 171}, {"id": "iuy7gbou6zgjf7f", "chat": -1005684200733, "msg": 168}, {"id": "nzbuq9sxv82gipb", "chat": -1005684200733, "msg": 121}, {"id": "wr17m74rw7imx0e", "chat": -1005684200733, "msg": 169}, {"id": "yjwxgyslwh9k8hx", "chat": -1005684200733, "msg": 120}, {"id": "zbnkxy37o3mx5uf", "chat": -1005684200733, "msg": 122}]""")
+          base = os.environ["PB_URL"].rstrip("/")
+          body = json.dumps({
+              "identity": os.environ["PB_USER_EMAIL"],
+              "password": os.environ["PB_USER_PASSWORD"],
+          }).encode()
+          req = urllib.request.Request(
+              base + "/api/collections/users/auth-with-password", body,
+              {"Content-Type": "application/json"})
+          tok = json.load(urllib.request.urlopen(req, timeout=30))["token"]
+
+          live = set()
+          page = 1
+          while True:
+              params = {"perPage": 200, "page": page, "filter": "is_deleted != true",
+                        "fields": "id,proxy_message_id,proxy_motion_message_id"}
+              url = base + "/api/collections/media_items/records?" + urllib.parse.urlencode(params)
+              d = json.load(urllib.request.urlopen(
+                  urllib.request.Request(url, headers={"Authorization": tok}), timeout=60))
+              for r in d["items"]:
+                  for k in ("proxy_message_id", "proxy_motion_message_id"):
+                      if r.get(k):
+                          live.add(int(r[k]))
+              if page >= d.get("totalPages", 1):
+                  break
+              page += 1
+
+          targets = [x for x in OLD if x["msg"] and x["msg"] not in live]
+          print(f"DELCHK targets {len(targets)} skipped_live {len(OLD) - len(targets)}")
+
+          async def main():
+              client = TelegramClient(
+                  StringSession(os.environ["TELEGRAM_SESSION"]),
+                  int(os.environ["TELEGRAM_API_ID"]), os.environ["TELEGRAM_API_HASH"])
+              await client.connect()
+              by_chat = {}
+              for x in targets:
+                  by_chat.setdefault(x["chat"], []).append(x["msg"])
+              for chat, msgs in by_chat.items():
+                  for i in range(0, len(msgs), 50):
+                      batch = msgs[i:i + 50]
+                      try:
+                          await client.delete_messages(chat, batch)
+                          left = await client.get_messages(chat, ids=batch)
+                          remaining = sum(1 for m in left if m is not None)
+                          print(f"DELCHK chat {chat} batch {len(batch)} remaining {remaining}")
+                      except Exception as exc:  # noqa: BLE001
+                          print(f"DELCHK chat {chat} batch {len(batch)} error {type(exc).__name__}")
+              await client.disconnect()
+
+          asyncio.run(main())
+          PY
